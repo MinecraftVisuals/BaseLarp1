@@ -9,7 +9,6 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
 
-/** Supplies fake states at the point vanilla compiles a chunk section. */
 @Mixin(SectionBuilder.class)
 public abstract class SectionBuilderMixin {
     @Redirect(
