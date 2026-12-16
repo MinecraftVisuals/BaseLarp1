@@ -33,7 +33,9 @@ public final class SchematicOverlay {
     private static final Map<Long, BlockState> originalStates = new LinkedHashMap<>();
     private static ClientWorld appliedWorld;
     private static int reconcileTicks;
-    private static final int UPDATE_FLAGS = Block.NOTIFY_LISTENERS | Block.FORCE_STATE | Block.SKIP_DROPS;
+
+    // Skip per-block listener and neighbor work; refresh the changed area in a batch.
+    private static final int UPDATE_FLAGS = Block.FORCE_STATE | Block.SKIP_DROPS;
 
     private SchematicOverlay() {}
 
@@ -152,7 +154,8 @@ public final class SchematicOverlay {
             applyOverlay();
         }
 
-        if (++reconcileTicks >= 20) {
+        // Reconcile less often to reduce world scanning and chunk rebuild work.
+        if (++reconcileTicks >= 100) {
             reconcileTicks = 0;
             applyOverlay();
         }
@@ -193,8 +196,8 @@ public final class SchematicOverlay {
                 int sourceZ = (int) (yz % region.sizeZ);
                 int sourceY = (int) (yz / region.sizeZ);
 
-                // BlockStates are ordered from the normalized minimum corner,
-                // even when a region's declared Size contains negative values.
+                // BlockStates use normalized minimum-corner order, including for regions
+                // whose declared Size is negative.
                 int x = region.offX + sourceX;
                 int y = region.offY + sourceY;
                 int z = region.offZ + sourceZ;
@@ -239,6 +242,7 @@ public final class SchematicOverlay {
             return;
         }
 
+        boolean changed = false;
         for (Map.Entry<Long, BlockState> entry : overlayStates.entrySet()) {
             BlockPos pos = BlockPos.fromLong(entry.getKey());
             if (!world.isChunkLoaded(pos.getX() >> 4, pos.getZ() >> 4)) {
@@ -256,7 +260,13 @@ public final class SchematicOverlay {
             if (original == null || !current.equals(fake)) {
                 originalStates.put(entry.getKey(), current);
             }
+
             world.setBlockState(pos, fake, UPDATE_FLAGS);
+            changed = true;
+        }
+
+        if (changed) {
+            refreshChunks();
         }
     }
 
