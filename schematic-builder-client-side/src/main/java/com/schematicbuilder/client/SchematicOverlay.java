@@ -29,12 +29,11 @@ public final class SchematicOverlay {
     private static volatile int schematicWidth, schematicDepth;
     private static volatile int minX, minY, minZ, maxX, maxY, maxZ;
 
+    // Client-thread-only: the original states are restored when the overlay is hidden or cleared.
     private static final Map<Long, BlockState> originalStates = new LinkedHashMap<>();
     private static ClientWorld appliedWorld;
     private static int reconcileTicks;
-
-    private static final int UPDATE_FLAGS =
-            Block.NOTIFY_LISTENERS | Block.FORCE_STATE | Block.SKIP_DROPS;
+    private static final int UPDATE_FLAGS = Block.NOTIFY_LISTENERS | Block.FORCE_STATE | Block.SKIP_DROPS;
 
     private SchematicOverlay() {}
 
@@ -50,12 +49,7 @@ public final class SchematicOverlay {
         return includeAir;
     }
 
-    public static void load(
-            Schematic schematic,
-            BlockPos origin,
-            int rotation,
-            boolean includeAir
-    ) {
+    public static void load(Schematic schematic, BlockPos origin, int rotation, boolean includeAir) {
         restoreApplied();
 
         BlockRotation blockRotation = switch (rotation & 3) {
@@ -66,20 +60,16 @@ public final class SchematicOverlay {
         };
 
         List<RenderRegion> parsed = new ArrayList<>();
-
         for (Schematic.Region region : schematic.regions) {
             BlockState[] palette = new BlockState[region.palette.length];
-
             for (int i = 0; i < palette.length; i++) {
                 Schematic.PaletteEntry entry = region.palette[i];
                 Identifier id = Identifier.tryParse(entry.name());
-
                 if (id == null || !Registries.BLOCK.containsId(id)) {
                     continue;
                 }
 
                 BlockState state = Registries.BLOCK.get(id).getDefaultState();
-
                 for (var propertyEntry : entry.properties().entrySet()) {
                     state = applyProperty(
                             state,
@@ -91,10 +81,8 @@ public final class SchematicOverlay {
                 if (blockRotation != BlockRotation.NONE) {
                     state = state.rotate(blockRotation);
                 }
-
                 palette[i] = state;
             }
-
             parsed.add(new RenderRegion(region, palette));
         }
 
@@ -108,7 +96,6 @@ public final class SchematicOverlay {
 
         int width = (rotation & 1) == 0 ? schematic.sizeX : schematic.sizeZ;
         int depth = (rotation & 1) == 0 ? schematic.sizeZ : schematic.sizeX;
-
         minX = origin.getX();
         minY = origin.getY();
         minZ = origin.getZ();
@@ -122,7 +109,6 @@ public final class SchematicOverlay {
         originalStates.clear();
         appliedWorld = MinecraftClient.getInstance().world;
         reconcileTicks = 0;
-
         applyOverlay();
         refreshChunks();
     }
@@ -154,7 +140,7 @@ public final class SchematicOverlay {
         refreshChunks();
     }
 
-    /** Reapplies the client-local view after incoming chunk or block updates. */
+    /** Reapplies the client-local view after incoming chunk/block updates. */
     public static void tick(MinecraftClient client) {
         if (!enabled || overlayStates.isEmpty() || client.world == null) {
             return;
@@ -172,11 +158,11 @@ public final class SchematicOverlay {
         }
     }
 
+    /** Used by renderer mixins and the collision mixin. */
     public static BlockState stateAt(BlockPos pos) {
         if (!enabled) {
             return null;
         }
-
         return overlayStates.get(pos.asLong());
     }
 
@@ -189,8 +175,9 @@ public final class SchematicOverlay {
 
         for (RenderRegion renderRegion : regions) {
             Schematic.Region region = renderRegion.source();
+            long volume = region.volume();
 
-            for (long index = 0; index < region.volume(); index++) {
+            for (long index = 0; index < volume; index++) {
                 int paletteIndex = region.paletteIndex(index);
                 if (paletteIndex >= renderRegion.palette().length) {
                     continue;
@@ -206,17 +193,14 @@ public final class SchematicOverlay {
                 int sourceZ = (int) (yz % region.sizeZ);
                 int sourceY = (int) (yz / region.sizeZ);
 
-                int localX = region.negativeX ? region.sizeX - 1 - sourceX : sourceX;
-                int localY = region.negativeY ? region.sizeY - 1 - sourceY : sourceY;
-                int localZ = region.negativeZ ? region.sizeZ - 1 - sourceZ : sourceZ;
-
-                int x = region.offX + localX;
-                int y = region.offY + localY;
-                int z = region.offZ + localZ;
+                // BlockStates are ordered from the normalized minimum corner,
+                // even when a region's declared Size contains negative values.
+                int x = region.offX + sourceX;
+                int y = region.offY + sourceY;
+                int z = region.offZ + sourceZ;
 
                 int rotatedX;
                 int rotatedZ;
-
                 switch (rotation) {
                     case 1 -> {
                         rotatedX = schematicDepth - 1 - z;
@@ -241,7 +225,6 @@ public final class SchematicOverlay {
                         originY + y,
                         originZ + rotatedZ
                 );
-
                 result.putIfAbsent(worldPos.asLong(), state);
             }
         }
@@ -252,26 +235,27 @@ public final class SchematicOverlay {
     private static void applyOverlay() {
         MinecraftClient client = MinecraftClient.getInstance();
         ClientWorld world = client.world;
-
         if (world == null || world != appliedWorld) {
             return;
         }
 
         for (Map.Entry<Long, BlockState> entry : overlayStates.entrySet()) {
             BlockPos pos = BlockPos.fromLong(entry.getKey());
-
             if (!world.isChunkLoaded(pos.getX() >> 4, pos.getZ() >> 4)) {
                 continue;
             }
 
             BlockState fake = entry.getValue();
             BlockState current = world.getBlockState(pos);
+            BlockState original = originalStates.get(entry.getKey());
 
-            if (current.equals(fake)) {
+            if (current == fake || current.equals(fake)) {
                 continue;
             }
 
-            originalStates.put(entry.getKey(), current);
+            if (original == null || !current.equals(fake)) {
+                originalStates.put(entry.getKey(), current);
+            }
             world.setBlockState(pos, fake, UPDATE_FLAGS);
         }
     }
@@ -283,13 +267,11 @@ public final class SchematicOverlay {
         if (world != null && world == appliedWorld) {
             for (Map.Entry<Long, BlockState> entry : originalStates.entrySet()) {
                 BlockPos pos = BlockPos.fromLong(entry.getKey());
-
                 if (!world.isChunkLoaded(pos.getX() >> 4, pos.getZ() >> 4)) {
                     continue;
                 }
 
                 BlockState fake = overlayStates.get(entry.getKey());
-
                 if (fake != null && world.getBlockState(pos).equals(fake)) {
                     world.setBlockState(pos, entry.getValue(), UPDATE_FLAGS);
                 }
@@ -306,20 +288,16 @@ public final class SchematicOverlay {
             String value
     ) {
         Property<?> property = state.getBlock().getStateManager().getProperty(name);
-
         if (property == null) {
             return Optional.empty();
         }
 
         Optional parsed = property.parse(value);
-
         if (parsed.isEmpty()) {
             return Optional.empty();
         }
 
-        return Optional.of(
-                withPropertyUnchecked(state, property, (Comparable) parsed.get())
-        );
+        return Optional.of(withPropertyUnchecked(state, property, (Comparable) parsed.get()));
     }
 
     @SuppressWarnings({"rawtypes", "unchecked"})
@@ -333,7 +311,6 @@ public final class SchematicOverlay {
 
     private static void refreshChunks() {
         var client = MinecraftClient.getInstance();
-
         if (client.worldRenderer != null
                 && minX <= maxX
                 && minY <= maxY
