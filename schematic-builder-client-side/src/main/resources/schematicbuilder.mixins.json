@@ -4,8 +4,7 @@
   "package": "com.schematicbuilder.mixin",
   "compatibilityLevel": "JAVA_21",
   "client": [
-    "ChunkRendererRegionMixin",
-    "SectionBuilderMixin"
+    "OverlayCollisionMixin"
   ],
   "injectors": {
     "defaultRequire": 1
