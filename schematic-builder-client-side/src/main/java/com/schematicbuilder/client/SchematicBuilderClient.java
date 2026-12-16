@@ -1,7 +1,7 @@
 package com.schematicbuilder.client;
 
-import com.schematicbuilder.SchematicBuilder;
 import com.schematicbuilder.Config;
+import com.schematicbuilder.SchematicBuilder;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
@@ -17,24 +17,33 @@ public class SchematicBuilderClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         Config.load();
-        KeyBinding.Category category = KeyBinding.Category.create(Identifier.of(SchematicBuilder.MOD_ID, "main"));
+
+        KeyBinding.Category category =
+                KeyBinding.Category.create(Identifier.of(SchematicBuilder.MOD_ID, "main"));
+
         openKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.schematicbuilder.open",
                 InputUtil.Type.KEYSYM,
                 GLFW.GLFW_KEY_C,
-                category));
+                category
+        ));
+
         toggleKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.schematicbuilder.toggle",
                 InputUtil.Type.KEYSYM,
                 GLFW.GLFW_KEY_G,
-                category));
+                category
+        ));
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            SchematicOverlay.tick(client);
+
             while (openKey.wasPressed()) {
                 if (client.currentScreen == null && client.player != null) {
                     client.setScreen(new SchematicScreen());
                 }
             }
+
             while (toggleKey.wasPressed()) {
                 if (client.currentScreen == null && client.player != null) {
                     SchematicOverlay.toggle();
