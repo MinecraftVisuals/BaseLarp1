@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
+/** Client-local schematic blocks; no block changes are sent to the server. */
 public final class SchematicOverlay {
     private record RenderRegion(Schematic.Region source, BlockState[] palette) {}
 
@@ -28,12 +29,12 @@ public final class SchematicOverlay {
     private static volatile int schematicWidth, schematicDepth;
     private static volatile int minX, minY, minZ, maxX, maxY, maxZ;
 
-    // Client-thread-only: save the server state so disabling the overlay restores it.
+    // Client-thread-only: save original states so hiding the overlay restores them.
     private static final Map<Long, BlockState> originalStates = new LinkedHashMap<>();
     private static ClientWorld appliedWorld;
     private static int reconcileTicks;
 
-    // Avoid firing listener and neighbor work for every fake block.
+    // Skip per-block listener and neighbor work; refresh the changed area in a batch.
     private static final int UPDATE_FLAGS = Block.FORCE_STATE | Block.SKIP_DROPS;
 
     private SchematicOverlay() {}
@@ -153,7 +154,7 @@ public final class SchematicOverlay {
         refreshChunks();
     }
 
-    /** Periodically repairs updates not covered by the block packet hooks. */
+    /** Reapplies the client-local view after incoming chunk/block updates. */
     public static void tick(MinecraftClient client) {
         if (!enabled || overlayStates.isEmpty() || client.world == null) {
             return;
@@ -182,10 +183,15 @@ public final class SchematicOverlay {
         return enabled && overlayStates.containsKey(pos.asLong());
     }
 
-    /**
-     * Replaces a server-updated block with its schematic state immediately,
-     * while retaining the latest server state for restoring later.
-     */
+    /** Returns the saved server-world state hidden beneath this fake block. */
+    public static BlockState originalStateAt(BlockPos pos) {
+        if (!enabled) {
+            return null;
+        }
+        return originalStates.get(pos.asLong());
+    }
+
+    /** Replaces a server-updated block with its schematic state immediately, locally. */
     public static void onServerBlockUpdate(BlockPos pos) {
         if (!isOverlayPosition(pos)) {
             return;
@@ -208,7 +214,6 @@ public final class SchematicOverlay {
             return;
         }
 
-        // Preserve the latest server block so disabling the overlay reveals it.
         originalStates.put(key, current);
         world.setBlockState(pos, fake, UPDATE_FLAGS);
 
@@ -245,8 +250,8 @@ public final class SchematicOverlay {
                 int sourceZ = (int) (yz % region.sizeZ);
                 int sourceY = (int) (yz / region.sizeZ);
 
-                // Litematica block data is ordered from the normalized minimum corner,
-                // including when the region's declared Size is negative.
+                // Litematica data starts at the normalized minimum corner,
+                // even when the region's declared size is negative.
                 int x = region.offX + sourceX;
                 int y = region.offY + sourceY;
                 int z = region.offZ + sourceZ;
@@ -310,7 +315,6 @@ public final class SchematicOverlay {
                 continue;
             }
 
-            // Save the latest server state before replacing it locally.
             originalStates.put(entry.getKey(), current);
             world.setBlockState(pos, fake, UPDATE_FLAGS);
             changed = true;
