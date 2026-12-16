@@ -6,7 +6,8 @@
   "client": [
     "OverlayCollisionMixin",
     "OverlayNetworkMixin",
-    "OverlayInWallMixin"
+    "OverlayInWallMixin",
+    "OverlayPlacementMixin"
   ],
   "injectors": {
     "defaultRequire": 1
