@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "schematicbuilder",
+  "version": "${version}",
+  "name": "Schematic Builder",
+  "description": "A client-only, toggleable fake base loaded from .litematic schematics.",
+  "authors": [],
+  "license": "MIT",
+  "environment": "client",
+  "mixins": [
+    { "config": "schematicbuilder.mixins.json", "environment": "client" }
+  ],
+  "entrypoints": {
+    "main": ["com.schematicbuilder.SchematicBuilder"],
+    "client": ["com.schematicbuilder.client.SchematicBuilderClient"]
+  },
+  "depends": {
+    "fabricloader": ">=0.18.1",
+    "minecraft": "~1.21.11",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}
